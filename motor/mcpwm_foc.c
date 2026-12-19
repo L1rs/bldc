@@ -41,6 +41,7 @@
 #include <stdio.h>
 #include "virtual_motor.h"
 #include "foc_math.h"
+#include "foc_low_side_comp.h"
 
 // Private variables
 static volatile bool m_dccal_done = false;
@@ -3063,6 +3064,23 @@ void mcpwm_foc_adc_int_handler(void *p, uint32_t flags) {
 #ifndef HW_HAS_3_SHUNTS	
 	// Calculate third current assuming they are balanced
 	curr2 = -(curr0 + curr1);
+#endif
+
+#ifdef HW_LOW_SIDE_SETTLE_TAU_US
+#if !defined(HW_HAS_3_SHUNTS) || defined(HW_HAS_PHASE_SHUNTS)
+#error "HW_LOW_SIDE_SETTLE_TAU_US requires three low side shunts"
+#endif
+	// Compensate for amplifier settling and common offset. The raw samples and
+	// m_curr_unbalance above are left untouched.
+	{
+		const float us_per_tick = 1.0e6f / (float)SYSTEM_CORE_CLOCK;
+		const int top = tim->ARR;
+		foc_low_side_comp(&curr0, &curr1, &curr2,
+				(float)(top - (int)tim->CCR1) * us_per_tick,
+				(float)(top - (int)tim->CCR2) * us_per_tick,
+				(float)(top - (int)tim->CCR3) * us_per_tick,
+				HW_LOW_SIDE_SETTLE_TAU_US, HW_LOW_SIDE_SETTLE_DELAY_US);
+	}
 #endif
 
 #define SHUNT_PICK_THR 900
