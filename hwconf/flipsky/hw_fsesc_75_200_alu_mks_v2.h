@@ -26,6 +26,13 @@
  *
  * The values below were fitted on one unit at foc_f_zv = 30 kHz against a
  * battery BMS. Check them on your own controller before relying on them.
+ *
+ * I ran this target on my controller (14S, built with GCC 14.2.1). Displayed
+ * battery current divided by BMS current:
+ *    9000 ERPM, 37 A             1.01
+ *   12000 ERPM, 48 A             1.00 - 1.02
+ *   full throttle, 56 - 82 A     0.98 - 0.99 (foc_overmod_factor 1.0)
+ *   full throttle, 59 - 87 A     0.98 - 1.00 (foc_overmod_factor 1.1)
  */
 
 // Current scale, 0.905 relative to the base profile
