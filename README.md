@@ -1,148 +1,99 @@
-# VESC firmware
+# VESC firmware for the Makerbase 75200 V2, with corrected current measurement
 
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
-[![Travis CI Status](https://travis-ci.com/vedderb/bldc.svg?branch=master)](https://travis-ci.com/vedderb/bldc)
-[![Codacy Badge](https://api.codacy.com/project/badge/Grade/75e90ffbd46841a3a7be2a9f7a94c242)](https://www.codacy.com/app/vedderb/bldc?utm_source=github.com&amp;utm_medium=referral&amp;utm_content=vedderb/bldc&amp;utm_campaign=Badge_Grade)
-[![Contributors](https://img.shields.io/github/contributors/vedderb/bldc.svg)](https://github.com/vedderb/bldc/graphs/contributors)
-[![Watchers](https://img.shields.io/github/watchers/vedderb/bldc.svg)](https://github.com/vedderb/bldc/watchers)
-[![Stars](https://img.shields.io/github/stars/vedderb/bldc.svg)](https://github.com/vedderb/bldc/stargazers)
-[![Forks](https://img.shields.io/github/forks/vedderb/bldc.svg)](https://github.com/vedderb/bldc/network/members)
+This is my fork of the [VESC firmware](https://github.com/vedderb/bldc), based on version 7.00. It adds **one board target** for the Makerbase MKSESC 75200 V2 that shows and limits the real current, also at full throttle.
 
-An open source motor controller firmware.
+- **Problem:** my controller showed 17 to 23 % too little battery current at high speed, so the current limits acted too late.
+- **Fix:** the firmware now compensates for the slow current amplifiers and for a common offset of the three sensors.
+- **Result:** the display is within 2.4 % of the battery BMS from 9,000 ERPM to full throttle, up to 100 A motor current.
 
-This is the source code for the VESC DC/BLDC/FOC controller. Read more at
-[https://vesc-project.com/](https://vesc-project.com/)
+![Error of the displayed battery current before and after the fix](documentation/mks_75200_v2/before_after.svg)
 
-## Supported boards
+This is a private project and not an official VESC or Makerbase release. The original README is here: [README_VESC.md](README_VESC.md).
 
-All of them!
+## What was wrong
 
-Check the supported boards by typing `make`
+The 75200 V2 measures the motor current with shunts below the low side FETs. A phase can only be measured while its low side FET is on.
+
+1. **Too little time at full throttle.** The current amplifiers need a few microseconds to settle. At full throttle the window of the highest phase is only about 1 to 3 µs long, so this phase reads far too low.
+2. **Common offset.** Under load, all three sensors read a few amps too high. When the firmware uses only two of them and calculates the third, this offset goes in twice.
+3. **Wrong scale.** At the same displayed current, the controller made about 10 % less torque than my second VESC.
+
+![Settling of the low side current amplifier](documentation/mks_75200_v2/settling.svg)
+
+## What I changed
+
+| File | Change |
+|---|---|
+| [hw_fsesc_75_200_alu_mks_v2.h](hwconf/flipsky/hw_fsesc_75_200_alu_mks_v2.h) / [.c](hwconf/flipsky/hw_fsesc_75_200_alu_mks_v2.c) | New board target. It uses the existing `fsesc_75_200_alu` profile and adds the current scale (0.905) and the two settling constants. |
+| [foc_low_side_comp.h](motor/foc_low_side_comp.h) | The correction itself, with the formula in the comments. |
+| [mcpwm_foc.c](motor/mcpwm_foc.c) | 18 added lines that call the correction right after the current is read. |
+| [tests/low_side_comp](tests/low_side_comp) | Small test of the formula that runs on a PC. |
+
+`mcpwm_foc.c` is shared by all boards. The correction is only compiled in if a board defines `HW_LOW_SIDE_SETTLE_TAU_US`, and only the new target does that. For the normal `fsesc_75_200_alu` target I compared the generated code of this file: apart from two embedded line numbers it is the same as before.
+
+<details>
+<summary><b>How the correction works</b></summary>
+
+For each phase, `w` is the time from low side turn-on to the ADC hold:
 
 ```
-[Firmware]
-     fw   - Build firmware for default target
-                            supported boards are: 100_250 100_250_no_limits 100_500...
+reading = current * (1 - exp(-(w - 0.5 µs) / 2.5 µs)) + offset
 ```
 
-There are also many other options that can be changed in [conf_general.h](conf_general.h).
+The firmware knows `w` from the PWM timer, and the three phase currents add up to zero. That is enough to solve for the offset and the three real currents in every control cycle. If the window of a phase gets too short, its current follows smoothly from the other two phases.
 
-## Prerequisites
+The raw samples and the check for unbalanced currents are not changed.
+</details>
 
-### On Ubuntu (Linux)/macOS
-- Tools: `git`, `wget`, and `make`
-- Additional Linux requirements: `libgl-dev` and `libxcb-xinerama0`
-- Helpful Ubuntu commands:
-```bash
-sudo apt install git build-essential libgl-dev libxcb-xinerama0 wget git-gui
-```
-- Helpful macOS tools: 
+## Tests and results
 
-```bash
-brew install stlink
-brew install openocd
-```
+Test bench: two 65161 motors coupled with a belt. The 75200 V2 drives on a 14S battery, a second VESC brakes. The reference for the battery current is the BMS of the 14S battery.
 
-### On Windows
-- Chocolately: https://chocolatey.org/install
-- Git: https://git-scm.com/download/win. Make sure to click any boxes to add Git to your Environment (aka PATH)
+**Battery current, display against BMS** (`foc_overmod_factor` 1.0)
 
-## Install Dev environment and build
+| Operating point | Before: display / BMS | Error | After: display / BMS | Error |
+|---|---|---|---|---|
+| 12,000 ERPM, 70 A motor | 39.0 / 47.0 A | −17 % | 48.6 / 48.4 A | 0 % |
+| Full throttle, 70 A motor | 42.8 / 55.5 A | −23 % | 55.6 / 56.0 A | −1 % |
+| Full throttle, 80 A motor | 51.1 / 66.3 A | −23 % | 65.3 / 66.4 A | −2 % |
+| Full throttle, 100 A motor | 67.5 / 82.7 A | −18 % | 80.9 / 82.3 A | −2 % |
 
-### On Ubuntu (Linux)/MacOS
-Open up a terminal
-1.  `git clone http://github.com/vedderb/bldc.git`
-2.  `cd bldc`
-3.  Continue with [On all platforms](#on-all-platforms)
+"Before" already includes the corrected scale, so it shows only the effect of the settling time and the offset.
 
-### On Windows
+**Other tests**
 
-1.  Open up a Windows Powershell terminal (Resist the urge to run Powershell as administrator, that will break things)
-2.  Type `choco install make`
-3.  `git clone http://github.com/vedderb/bldc`
-4.  `cd bldc`
-5.  Continue with [On all platforms](#on-all-platforms)
+| Test | Result |
+|---|---|
+| Full throttle with `foc_overmod_factor` 1.1, up to 100 A motor | 0 to −2.4 % error |
+| 9,000 ERPM, 40 and 70 A motor | 0 to +1 % error |
+| 4,000 ERPM, 38 A motor | 9.2 A shown, 9.7 A real |
+| Fault codes in all runs | none |
+| Formula test on the PC | at most 0.3 A error at 80 A |
 
-### On all platforms
+## Before you use it
 
-1.  `git checkout origin/master`
-2.  `make arm_sdk_install`
-3.  `make` <-- Pick out the name of your target device from the supported boards list. For instance, I have a Trampa **VESC 100/250**, so my target is `100_250`
-4.   `make 100_250` <-- This will build the **VESC 100/250** firmware and place it into the `bldc/builds/100_250/` directory
+- I tested this on **one** controller, at 30 kHz (`foc_f_zv`), up to 100 A motor current. Check the values on your own hardware first.
+- The current limits now act on the real current. With the same settings, the controller can deliver less power at high speed than before.
+- Flashing resets the motor configuration. Save your motor and app settings first and write them back afterwards. If they were made with the original scale, run the motor detection again and check your limits.
+- The board still reports the name `FSESC_75_200_ALU`. A normal firmware update in VESC Tool therefore installs the original firmware again.
 
-## Other tools
-
-**Linux Optional - Add udev rules to use the stlink v2 programmer without being root**
-```bash
-wget vedder.se/Temp/49-stlinkv2.rules
-sudo mv 49-stlinkv2.rules /etc/udev/rules.d/
-sudo udevadm trigger
-```
-
-## IDE
-### Prerequisites
-#### On macOS/Linux
-
-- `python3`, and `pip`
-
-#### On Windows
-- Python 3: https://www.python.org/downloads/. Make sure to click the box to add Python3 to your Environment.
-
-### All platforms
-
-1.  `pip install aqtinstall`
-2.  `make qt_install`
-3.  Open Qt Creator IDE installed in `tools/Qt/Tools/QtCreator/bin/qtcreator`
-4.  With Qt Creator, open the vesc firmware Qt Creator project, named vesc.pro. You will find it in `Project/Qt Creator/vesc.pro`
-5.  The IDE is configured by default to build 100_250 firmware, this can be changed in the bottom of the left panel, there you will find all hardware variants supported by VESC
-
-## Upload to VESC
-### Method 1 - Flash it using an STLink SWD debugger
-
-1.  Build and flash the [bootloader](https://github.com/vedderb/bldc-bootloader) first
-2.  Then `_flash` to the target of your choice. So for instance, for the VESC 100/250: 
-```bash
-make 100_250_flash
-```
-
-### Method 2 - Upload Firmware via VESC tool through USB
-
-1.  Clone and build the firmware in **.bin** format as in the above Build instructions
-
-In VESC tool
-
-2.  Connect to the VESC
-3.  Navigate to the Firmware tab on the left side menu 
-4.  Click on Custom file tab
-5.  Click on the folder icon to select the built firmware in .bin format (e.g. `build/100_250/100_250.bin`)
-
-##### [ Reminder : It is normal to see VESC disconnects during the firmware upload process ]  
-#####  **[ Warning : DO NOT DISCONNECT POWER/USB to VESC during the upload process, or you will risk bricking your VESC ]**  
-#####  **[ Warning : ONLY DISCONNECT your VESC 10s after the upload loading bar completed and "FW Upload DONE" ]**
-
-6.  Press the upload firmware button (downward arrow) on the bottom right to start upload the selected firmware.
-7.  Wait for **10s** after the loading bar completed (Warning: unplug sooner will risk bricking your VESC)
-8.  The VESC will disconnect itself after new firmware is uploaded.
-
-## In case you bricked your VESC
-you will need to upload a new working firmware to the VESC.  
-However, to upload a firmware to a bricked VESC, you have to use a SWD Debugger.
-
-
-## Contribute
-
-Head to the [forums](https://vesc-project.com/forum) to get involved and improve this project.
-Join the [Discord](https://discord.gg/JgvV5NwYts) for real-time support and chat
-
-## Tags
-
-Every firmware release has a tag. They are created as follows:
+## Build
 
 ```bash
-git tag -a [version] [commit] -m "VESC Firmware Version [version]"
-git push --tags
+git clone https://github.com/L1rs/bldc.git
+cd bldc
+make arm_sdk_install
+make fw_fsesc_75_200_alu_mks_v2
+```
+
+The image is then in `build/fsesc_75_200_alu_mks_v2/`. I built my tested version with GCC 14.2.1, not with the older compiler that `make arm_sdk_install` downloads. How to upload it is described in [README_VESC.md](README_VESC.md#upload-to-vesc).
+
+To run the formula test:
+
+```bash
+make -C tests/low_side_comp run
 ```
 
 ## License
 
-The software is released under the GNU General Public License version 3.0
+GNU General Public License version 3.0, like the original firmware.
