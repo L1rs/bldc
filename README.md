@@ -8,7 +8,7 @@ This is my fork of the [VESC firmware](https://github.com/vedderb/bldc), based o
 
 - **Problem:** my controller showed 17 to 23 % too little battery current at high speed, so the current limits acted too late.
 - **Fix:** the firmware now compensates for the slow current amplifiers and for a common offset of the three sensors.
-- **Result:** the display is within 2.4 % of the battery BMS from 9,000 ERPM to full throttle. I tested it up to 100 A motor current at full throttle and up to 140 A at 10,400 ERPM.
+- **Result:** the display is within 2.4 % of the battery BMS from 9,000 ERPM to full throttle at up to 140 A motor current, and 3.3 % too low at 160 A. At full throttle I tested it up to 100 A.
 
 ![Error of the displayed battery current before and after the fix](documentation/mks_75200_v2/before_after.svg)
 
@@ -87,7 +87,8 @@ In each run the 75200 V2 holds a speed while the brake load goes up in a ramp. E
 | Full throttle with `foc_overmod_factor` 1.1, up to 100 A motor | 0 to −2.4 % error |
 | 10,200 ERPM, 104 A motor | 66.3 A shown, 65.7 A real (+1 %) |
 | 10,400 ERPM, 141 A motor | 96.9 A shown, 98.4 A real (−2 %) |
-| 10,000 ERPM, 160 A motor | reached without a fault code, but the belt of my test bench slipped after about 0.4 seconds, so there is no valid comparison |
+| 10,200 ERPM, 159 A motor | 110.1 A shown, 113.9 A real (−3 %) |
+| 175 to 180 A motor | reached for less than a second without a fault code. The speed dropped at the 180 A limit, and in the next run the coupling of my test bench broke, so there is no valid comparison. |
 | 9,000 ERPM, 40 and 70 A motor | 0 to +1 % error |
 | 4,000 ERPM, 38 A motor | 9.2 A shown, 9.7 A real |
 | Fault codes in all runs | none |
@@ -95,7 +96,7 @@ In each run the 75200 V2 holds a speed while the brake load goes up in a ramp. E
 
 ## Before you use it
 
-- I tested this on **one** controller, at 30 kHz (`foc_f_zv`), with valid results up to 141 A motor current. Check the values on your own hardware first.
+- I tested this on **one** controller, at 30 kHz (`foc_f_zv`), with valid results up to 159 A motor current. Check the values on your own hardware first.
 - The current limits now act on the real current. With the same settings, the controller can deliver less power at high speed than before.
 - Flashing resets the motor configuration. Save your motor and app settings first and write them back afterwards. If they were made with the original scale, run the motor detection again and check your limits.
 - The board still reports the name `FSESC_75_200_ALU`. A normal firmware update in VESC Tool therefore installs the original firmware again.
