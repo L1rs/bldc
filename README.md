@@ -1,10 +1,14 @@
 # VESC firmware for the Makerbase 75200 V2, with corrected current measurement
 
-This is my fork of the [VESC firmware](https://github.com/vedderb/bldc), based on version 7.00. It adds **one board target** for the Makerbase MKSESC 75200 V2 that shows and limits the real current, also at full throttle.
+This is my fork of the [VESC firmware](https://github.com/vedderb/bldc), based on version 7.00. It adds **one board target** for the [Makerbase MKSESC 75200 V2](https://makerbase3d.com/product/makerbase-vesc-75200-v2/) that shows and limits the real current, also at full throttle.
+
+<img src="documentation/mks_75200_v2/board.png" width="480" alt="Control board of my Makerbase MKSESC 75200 V2">
+
+*The control board of my controller, marked "MKSESC 75200 V2.0".*
 
 - **Problem:** my controller showed 17 to 23 % too little battery current at high speed, so the current limits acted too late.
 - **Fix:** the firmware now compensates for the slow current amplifiers and for a common offset of the three sensors.
-- **Result:** the display is within 2.4 % of the battery BMS from 9,000 ERPM to full throttle, up to 100 A motor current.
+- **Result:** the display is within 2.4 % of the battery BMS from 9,000 ERPM to full throttle. I tested it up to 100 A motor current at full throttle and up to 140 A at 10,400 ERPM.
 
 ![Error of the displayed battery current before and after the fix](documentation/mks_75200_v2/before_after.svg)
 
@@ -47,7 +51,23 @@ The raw samples and the check for unbalanced currents are not changed.
 
 ## Tests and results
 
-Test bench: two 65161 motors coupled with a belt. The 75200 V2 drives on a 14S battery, a second VESC brakes. The reference for the battery current is the BMS of the 14S battery.
+### Test setup
+
+![Test bench with two motors, two controllers and two batteries](documentation/mks_75200_v2/test_bench.svg)
+
+| Part | Details |
+|---|---|
+| Controller under test | Makerbase MKSESC 75200 V2 with this firmware, speed control |
+| Brake | HGLTECH HI200 with VESC firmware 7.00, brake current control |
+| Motors | 2 x Maytech 65161, 120 KV |
+| Coupling | HTD 5M belt, 25 mm wide, two 3D printed 40 tooth pulleys (1:1) |
+| Drive battery | 14S14P, about 50 V. Its Daly BMS is the reference for the battery current. |
+| Brake battery | 16S16P, about 62 V. The brake charges it, so part of the energy is recovered. |
+| Control | Python script over WiFi. It sets speed and load and logs both controllers. |
+
+In each run the 75200 V2 holds a speed while the brake load goes up in a ramp. Each load is held for about 2 seconds, and I compare the last second with the BMS. The script stops the run on a fault code, a high temperature or a slipping belt.
+
+### Results
 
 **Battery current, display against BMS** (`foc_overmod_factor` 1.0)
 
@@ -65,6 +85,9 @@ Test bench: two 65161 motors coupled with a belt. The 75200 V2 drives on a 14S b
 | Test | Result |
 |---|---|
 | Full throttle with `foc_overmod_factor` 1.1, up to 100 A motor | 0 to −2.4 % error |
+| 10,200 ERPM, 104 A motor | 66.3 A shown, 65.7 A real (+1 %) |
+| 10,400 ERPM, 141 A motor | 96.9 A shown, 98.4 A real (−2 %) |
+| 10,000 ERPM, 160 A motor | reached without a fault code, but the belt of my test bench slipped after about 0.4 seconds, so there is no valid comparison |
 | 9,000 ERPM, 40 and 70 A motor | 0 to +1 % error |
 | 4,000 ERPM, 38 A motor | 9.2 A shown, 9.7 A real |
 | Fault codes in all runs | none |
@@ -72,7 +95,7 @@ Test bench: two 65161 motors coupled with a belt. The 75200 V2 drives on a 14S b
 
 ## Before you use it
 
-- I tested this on **one** controller, at 30 kHz (`foc_f_zv`), up to 100 A motor current. Check the values on your own hardware first.
+- I tested this on **one** controller, at 30 kHz (`foc_f_zv`), with valid results up to 141 A motor current. Check the values on your own hardware first.
 - The current limits now act on the real current. With the same settings, the controller can deliver less power at high speed than before.
 - Flashing resets the motor configuration. Save your motor and app settings first and write them back afterwards. If they were made with the original scale, run the motor detection again and check your limits.
 - The board still reports the name `FSESC_75_200_ALU`. A normal firmware update in VESC Tool therefore installs the original firmware again.
